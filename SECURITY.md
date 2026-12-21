@@ -48,7 +48,11 @@ spire is a Claude Code plugin. The following boundaries matter for security.
   outside worker control. A same-user shell can rewrite evidence. Permission
   checks and browser routing alone cannot isolate an untrusted submission.
   Report forged progress, secret exposure, unintended external access and
-  incomplete cleanup privately. See [project mode](docs/project-mode.md).
+  incomplete cleanup privately. See [project mode](docs/project-mode.md)
+  and the [isolated Linux runtime](docs/runtime-isolation.md). The Docker
+  daemon, trusted checkout, ledger and API credentials must stay inaccessible
+  to workers. Containers share a kernel. Discard the entire VM between trust
+  domains and whenever teardown cannot be confirmed.
 
 Out of scope: vulnerabilities in Claude Code itself, or in optional soft
 dependencies such as `claude-agent-sdk` when used only for the reward loop.

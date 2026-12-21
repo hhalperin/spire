@@ -90,7 +90,26 @@ pub async fn call(args: &[String]) -> Value {
         cmd.arg(arg);
     }
 
-    match cmd.output().await {
+    let isolated = project && std::env::var("SPIRE_PROJECT_RUNTIME").as_deref() == Ok("isolated");
+    let output = if isolated {
+        use std::process::Stdio;
+        // EOF tells the broker to remove its container even if this future is
+        // dropped or the server exits. Killing the broker would skip cleanup.
+        cmd.env("SPIRE_MCP_LEASE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        match cmd.spawn() {
+            Ok(mut child) => {
+                let _lease = child.stdin.take();
+                child.wait_with_output().await
+            }
+            Err(err) => Err(err),
+        }
+    } else {
+        cmd.output().await
+    };
+    match output {
         Ok(out) => {
             let stdout = String::from_utf8_lossy(&out.stdout);
             match serde_json::from_str::<Value>(stdout.trim()) {
