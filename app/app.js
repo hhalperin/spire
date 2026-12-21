@@ -73,6 +73,7 @@ const ui = {
   state: null,
   map: null,
   screen: 'title',
+  peekFor: null,
   selected: null,
   marker: null,
   /* Which room the player has pressed Begin in — not a bare boolean.
@@ -255,8 +256,25 @@ function handRevealed() {
 /* Which screen the state implies. The client never picks a screen the state does
    not justify — that is how the single-room lock stays true in the UX and not
    just in the data. */
+// A view of the same fight, even across tool replies. Never unlock movement.
+function fightKey() {
+  const room = ui.state?.room;
+  if (!room || room.clear_at === undefined) return null;
+  return JSON.stringify([ui.map?.seed, ui.state.act, room.id]);
+}
+
+function togglePeek() {
+  ui.peekFor = ui.peekFor ? null : fightKey();
+  route();
+  render();
+  $('#banner [data-action="toggle-peek"]')?.focus();
+}
+
 function route() {
   const s = ui.state;
+  if (ui.peekFor && ui.peekFor === fightKey()) { ui.screen = 'map'; return; }
+  ui.peekFor = null;
+  if (!s?.room) ui.revealedFor = null;
   if (!s) { ui.screen = 'title'; return; }
   if (s.room) {
     // A chest and a fight are not the same screen. Everything that is not a
@@ -281,6 +299,7 @@ function renderChrome() {
   const banner = $('#banner');
   bar.innerHTML = '';
   banner.hidden = true;
+  banner.replaceChildren();
   if (!s) { bar.hidden = true; return; }
   bar.hidden = false;
 
@@ -326,12 +345,17 @@ function renderChrome() {
 
   if (s.room) {
     banner.hidden = false;
-    banner.innerHTML = '';
     banner.appendChild(el('span', 'dot', '●'));
     banner.appendChild(el('span', null,
       `ROOM ACTIVE: ${s.room.name} · ${s.room.room_type || s.room.kind}`));
     const spacer = el('span', 'spacer');
     banner.appendChild(spacer);
+    if (fightKey() && ui.map) {
+      const peek = el('button', 'btn ghost', ui.peekFor ? 'Back to room' : 'View map');
+      peek.dataset.action = 'toggle-peek';
+      peek.setAttribute('aria-keyshortcuts', 'Escape');
+      banner.appendChild(peek);
+    }
     if (ui.screen !== 'map') {
       const flee = el('button', 'btn ghost', 'Flee');
       flee.dataset.action = 'flee';
@@ -397,10 +421,12 @@ function screenMap() {
     `Boss: ${boss.name || 'unknown'} — ${boss.intent || ''} `
     + 'Visible from floor one, which is what makes the act a plan.'));
 
+  const peeking = !!ui.peekFor;
   const canvas = el('div', 'map-canvas');
   canvas.style.setProperty('--floors', String((m.rows || 15) + 1));
   canvas.setAttribute('role', 'group');
-  canvas.setAttribute('aria-label', 'The climb. Only reachable nodes can be entered.');
+  canvas.setAttribute('aria-label', peeking ? 'The climb. Read-only preview.'
+    : 'The climb. Only reachable nodes can be entered.');
 
   const rows = (m.rows || 15) + 1;
   const cols = m.cols || 7;
@@ -423,7 +449,7 @@ function screenMap() {
       line.setAttribute('y2', `${yPct(target.row)}%`);
       let cls = 'map-edge';
       if (node.cleared && target.cleared) cls += ' lit';
-      else if (node.current && target.legal) cls += ' open';
+      else if (!peeking && node.current && target.legal) cls += ' open';
       line.setAttribute('class', cls);
       svg.appendChild(line);
     });
@@ -436,24 +462,29 @@ function screenMap() {
     btn.style.left = `${xPct(node.col)}%`;
     btn.style.top = `${yPct(node.row)}%`;
     if (node.cleared) btn.classList.add('cleared');
-    if (node.legal) btn.classList.add('legal');
-    if (node.current) btn.classList.add('current');
-    if (ui.selected === node.id) btn.classList.add('selected');
+    // The last map can predate entry. Its legal flags and last cleared
+    // position have no authority while a fight is in progress.
+    const current = peeking ? ui.state.room.id === node.id : node.current;
+    const legal = !peeking && node.legal;
+    if (legal) btn.classList.add('legal');
+    if (current) btn.classList.add('current');
+    if (!peeking && ui.selected === node.id) btn.classList.add('selected');
     btn.dataset.node = node.id;
-    btn.dataset.action = 'node';
+    if (peeking) btn.disabled = true;
+    else btn.dataset.action = 'node';
     // Shape carries the kind; the label carries it again for anyone who cannot
     // see shape. Never colour alone.
     btn.setAttribute('aria-label',
       `Floor ${node.row + 1}, ${NODE_LABEL[kind] || kind}`
-      + (node.legal ? ', reachable' : node.cleared ? ', cleared' : ', not reachable')
+      + (current ? ', current' : legal ? ', reachable' : node.cleared ? ', cleared' : ', not reachable')
       + (node.mark ? `, marked ${node.mark}` : ''));
     btn.title = `${NODE_LABEL[kind] || kind} · floor ${node.row + 1}`;
-    if (!node.legal && !node.current) btn.tabIndex = -1;
+    if (!legal && !current) btn.tabIndex = -1;
     btn.appendChild(el('span', 'g', NODE_GLYPH[kind] || '?'));
     if (node.mark) btn.appendChild(el('span', 'mark', node.mark));
     canvas.appendChild(btn);
 
-    if (node.current) {
+    if (current) {
       const here = el('span', 'you-are-here', 'you are here');
       here.style.left = `${xPct(node.col)}%`;
       here.style.top = `${yPct(node.row)}%`;
@@ -477,6 +508,11 @@ function screenMap() {
     legend.appendChild(el('span', null, `${NODE_GLYPH[kind]} ${NODE_LABEL[kind]}`));
   });
   wrap.appendChild(legend);
+
+  if (peeking) {
+    wrap.appendChild(keyHint([['Esc', 'back to room']]));
+    return wrap;
+  }
 
   /* The draw tool. */
   const bar = el('div', 'marker-bar');
@@ -610,7 +646,9 @@ function screenRoom() {
     const acc = room.acceptance;
     const text = acc.type === 'command'
       ? `acceptance: the repo's ${acc.cmd} gate → exit 0`
-      : `acceptance: ${acc.type} → ${acc.expect || ''}`;
+      : acc.type === 'decision_recorded'
+        ? `Record “${acc.expect}” in .spire/decisions.json`
+        : `acceptance: ${acc.type} → ${acc.expect || ''}`;
     box.appendChild(el('div', null, text));
     const verdict = room.acceptance_result;
     if (verdict) {
@@ -680,12 +718,8 @@ function screenRoom() {
   actions.appendChild(flee);
   wrap.appendChild(actions);
 
-  // No `Esc map` here. The single-room lock means route() puts you straight
-  // back in the room on the next payload, so the shortcut could only ever
-  // flicker — and an affordance that does nothing is worse than one that is
-  // absent. Leaving a room is Clear or Flee, which are both on screen.
   wrap.appendChild(keyHint([
-    ['1-9', 'play card'], ['E', 'end turn'], ['A', 'acceptance'], ['C', 'clear'],
+    ['1-9', 'play card'], ['E', 'end turn'], ['A', 'acceptance'], ['C', 'clear'], ['Esc', 'view map'],
   ]));
   return wrap;
 }
@@ -1023,6 +1057,7 @@ async function onAction(action, dataset, target) {
     case 'new-run':
       await callTool('spire_new_run', { seed: Math.floor(Date.now() / 60000) % 64 });
       break;
+    case 'toggle-peek': togglePeek(); break;
     case 'node': {
       const id = dataset.node;
       if (ui.marker) {
@@ -1163,6 +1198,11 @@ document.addEventListener('keydown', (event) => {
   const key = event.key;
 
   if (key === 'Escape') {
+    if (ui.peekFor || (ui.screen === 'room' && ui.map)) {
+      event.preventDefault();
+      togglePeek();
+      return;
+    }
     if (ui.screen === 'deck' || ui.screen === 'badges') { ui.screen = 'map'; render(); }
     return;
   }

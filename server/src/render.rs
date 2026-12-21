@@ -340,7 +340,7 @@ fn choices(room: &Value, state: &Value) -> Option<Vec<String>> {
         // this drives the game through `spire_campfire`, and every other screen
         // here already names ids the way the caller has to send them.
         out.push(row("  spire_campfire · option: smith | prune | dig"));
-        out.push(row("  smith and prune also take card."));
+        out.push(row("  smith and prune take a pool ID, e.g. card: c-tests."));
         return Some(out);
     }
 
@@ -441,6 +441,7 @@ pub fn room(room: &Value, hand: &Value, state: &Value) -> String {
         out.push(row("ACCEPTANCE"));
         let detail = match str_of(acc, "type") {
             "command" => format!("  run the repo's {} gate → exit 0", str_of(acc, "cmd")),
+            "decision_recorded" => format!("  .spire/decisions.json → {}", str_of(acc, "expect")),
             "file_exists" => format!("  {} → {}", str_of(acc, "path"), str_of(acc, "expect")),
             other => format!("  {other}: {}", str_of(acc, "expect")),
         };

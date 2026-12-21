@@ -90,6 +90,35 @@ knows about *your* project gets written into *your* repo, where it belongs.
 **Run knowledge** lives under `.spire/`; **agent primitives** (skills the agent
 must load) stay in `.claude/`.
 
+### Playing a room
+
+In the MCP App, **View map** or **Esc** previews the climb during combat.
+The active node is marked. You can inspect the route but cannot move or
+annotate. Use **Back to room** or **Esc** to return to the same fight.
+
+In the game, campfire prune and reward trade take a playable card ID such
+as `c-tests`. They change only the run. Passing a skill name such as
+`run-tests` is refused without spending the rest site or reward. Managing
+installed skills separately with `deck.py remove-card` can delete their
+directories, including local edits.
+
+Three rooms check a JSON object in the target project's
+`.spire/decisions.json`. Add only the fields you need. For example:
+
+```json
+{
+  "owner_named": "Docs team owns the install TODO",
+  "done_written": "An export with embedded quotes survives a round trip",
+  "single_source_of_config": "config/defaults.json"
+}
+```
+
+**Run acceptance** checks for nonblank strings. Config Drift also checks
+that the given relative path resolves to a regular file inside the project.
+The engine never executes the file or judges the quality of a decision.
+These are project-level records and remain valid between rooms until edited.
+The existing progress threshold still controls clearing a room.
+
 ## Install
 
 ```

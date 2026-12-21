@@ -306,6 +306,7 @@ button:focus-visible, [tabindex]:focus-visible {
 /* chrome.md: the banner is the single-task policy made visible. */
 .banner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 10px;
