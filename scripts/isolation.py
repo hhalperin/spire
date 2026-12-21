@@ -67,10 +67,15 @@ def exchange(command, payload, seconds):
                               stderr=subprocess.DEVNULL, start_new_session=True) as proc:
             try:
                 ready.register(proc.stdout, selectors.EVENT_READ)
+                if os.environ.get("SPIRE_MCP_LEASE") == "1":
+                    ready.register(sys.stdin, selectors.EVENT_READ)
                 output = bytearray()
                 while True:
                     left = deadline - time.monotonic()
-                    if left <= 0 or not ready.select(left):
+                    events = ready.select(max(0, left))
+                    if any(key.fileobj is sys.stdin for key, _ in events):
+                        raise IsolationError("Request cancelled")
+                    if not events:
                         raise subprocess.TimeoutExpired("container", seconds)
                     chunk = os.read(proc.stdout.fileno(), 65536)
                     if not chunk:

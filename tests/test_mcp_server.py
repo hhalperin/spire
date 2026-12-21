@@ -499,3 +499,57 @@ def test_project_browser_campaign(tmp_path, monkeypatch):
         assert observe()["status"] == "playing"
     finally:
         live.close()
+
+
+@pytest.mark.skipif(os.environ.get("SPIRE_PROJECT_RUNTIME") != "isolated",
+                    reason="requires a disposable Linux Docker VM")
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_isolated_mcp_cleanup(tmp_path, monkeypatch, disconnect):
+    """An in-flight check must stop when its MCP request or server disappears."""
+    import time
+
+    def running():
+        return subprocess.check_output(
+            ["docker", "ps", "-q", "--filter", "name=^/spire-"], timeout=5,
+        ).split()
+
+    repo = tmp_path / "editor"
+    repo.mkdir()
+    # No import control. The checker will wait for one, giving us time to cancel.
+    (repo / "index.html").write_text("<title>Pending</title>")
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(tmp_path / "run.sqlite"))
+    before = running()
+    live = Session(str(repo))
+    try:
+        live.initialize()
+        state = live.payload("spire_project_observe")["state"]
+        live._id += 1
+        move = dict(card="import", revision=state["revision"], id="pending", turn=0)
+        call = {"jsonrpc": "2.0", "method": "tools/call", "id": live._id,
+                "params": {"name": "spire_project_play", "arguments": move}}
+        live.proc.stdin.write(json.dumps(call) + "\n")
+        live.proc.stdin.flush()
+        for _ in range(60):
+            if running() != before:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("No checker container started")
+        if disconnect:
+            live.proc.kill()
+            live.proc.wait(timeout=5)
+        else:
+            live.notify("notifications/cancelled", {"requestId": live._id, "reason": "test"})
+        for _ in range(60):
+            if running() == before:
+                break
+            time.sleep(0.1)
+        assert running() == before
+    finally:
+        live.close()
+    resumed = Session(str(repo))
+    try:
+        resumed.initialize()
+        assert resumed.payload("spire_project_observe")["state"]["turn"] == 0
+    finally:
+        resumed.close()

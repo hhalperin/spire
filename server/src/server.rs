@@ -328,7 +328,15 @@ impl ServerHandler for Spire {
                 }
                 let mut input = args;
                 input["action"] = json!(spec.command);
-                let payload = engine::call(&[input.to_string()]).await;
+                let action = [input.to_string()];
+                let payload = if std::env::var("SPIRE_PROJECT_RUNTIME").as_deref() == Ok("isolated") {
+                    tokio::select! {
+                        result = engine::call(&action) => result,
+                        _ = _context.ct.cancelled() => engine::error_value("cancelled", "Cancelled"),
+                    }
+                } else {
+                    engine::call(&action).await
+                };
                 let text = payload.to_string();
                 return Ok(result_from(None, payload, text).into());
             }

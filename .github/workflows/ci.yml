@@ -201,4 +201,7 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path server/Cargo.toml
           test -x server/target/release/spire-mcp
-          /tmp/lab/bin/python -m pytest tests/test_mcp_server.py::test_project_browser_campaign -v --tb=short
+          /tmp/lab/bin/python -m pytest -v --tb=short --junitxml=isolated.xml \
+            tests/test_mcp_server.py::test_project_browser_campaign \
+            tests/test_mcp_server.py::test_isolated_mcp_cleanup
+          python3 -c 'import xml.etree.ElementTree as et; r=et.parse("isolated.xml"); assert len(r.findall(".//testcase")) == 3 and not r.findall(".//skipped")'

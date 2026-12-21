@@ -87,11 +87,15 @@ the images and server, run the tests in a new shell with no project variables.
 ```sh
 SPIRE_LIVE_ISOLATION=1 python3 -m pytest tests/test_isolation.py -v
 SPIRE_PROJECT_RUNTIME=isolated SPIRE_BROWSER_TESTS=1 python3 -m pytest \
-  tests/test_mcp_server.py::test_project_browser_campaign -v
+  tests/test_mcp_server.py::test_project_browser_campaign \
+  tests/test_mcp_server.py::test_isolated_mcp_cleanup -v
 ```
 
-The second test passes the reference source through a deterministic worker.
-It also checks a corrupted export and revocation on edits. It tests runtime
+The second command passes the reference source through a deterministic worker.
+It also checks a corrupted export, revocation on edits, cancellation over MCP
+and server termination. The server holds a pipe open for each isolated call.
+Closing that pipe signals the host broker to discard the running check and
+remove its container. It tests runtime
 behavior, not a model's ability to write the application.
 
 ## Residual risk
