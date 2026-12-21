@@ -999,23 +999,33 @@ def test_pruning_a_card_you_do_not_have_is_refused(repo):
 
 
 def test_a_boss_never_offers_below_rare(repo):
-    """`shop.json` sets the boss table to rare 1.0. Two things broke that: the
-    `rare_offset` was still subtracted from a certainty, and the pool holds
-    fewer rares than a boss offers, so the last one always fell back."""
+    """Even the starting pity offset must leave the boss guarantee intact."""
     runner = run.Run(repo)
-    pool = run.content("cards")["cards"]
-    rare_ids = {c["id"] for c in pool if c["rarity"] == "rare"}
-    assert rare_ids, "no rare cards; this test would prove nothing"
+    rare_ids = {c["id"] for c in run.content("cards")["cards"] if c["rarity"] == "rare"}
+    assert len(rare_ids) > 3, "a fresh deck should see different boss trios across seeds"
 
     rates = run.content("shop")["reward_rates"]
-    for floor in range(40):
+    trios = set()
+    for seed in range(40):
+        runner.game["map_seed"] = seed
         runner.game["rare_offset"] = rates["offset_start"]
-        offers = run.roll_offers(runner, "boss", floor)
-        for offer in offers:
-            assert offer["rarity"] == "rare", (
-                f"floor {floor}: boss offered {offer['id']} ({offer['rarity']})"
-            )
-        assert len(offers) <= len(rare_ids), "a boss cannot offer more rares than exist"
+        offers = run.roll_offers(runner, "boss", 15)
+        ids = frozenset(offer["id"] for offer in offers)
+        assert len(offers) == len(ids) == 3
+        assert ids <= rare_ids
+        assert all(offer["rarity"] == "rare" for offer in offers)
+        assert run.roll_offers(runner, "boss", 15) == offers
+        trios.add(ids)
+    assert len(trios) > 1
+
+
+def test_boss_only_offers_remaining_rares(repo):
+    runner = run.Run(repo)
+    rares = [c["id"] for c in run.content("cards")["cards"] if c["rarity"] == "rare"]
+    for remaining in range(4):
+        runner.game["hand_pool"] = rares[remaining:]
+        offers = run.roll_offers(runner, "boss", 15)
+        assert sorted(o["id"] for o in offers) == sorted(rares[:remaining])
 
 
 def test_every_reply_carries_the_state_the_terminal_renders_from(repo):
