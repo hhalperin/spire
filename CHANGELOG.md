@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- CI uses read-only repository access, pinned actions and offline plugin
+  checks. A separate hosted browser job exercises both campaign outcomes.
+- Project mode requires a private ledger, binds evidence to the dependency
+  lockfile and charges timed-out attempts. Start a new lab after upgrading.
+- Added a [maintainer checklist](docs/security-readiness.md) for M2.5.
+
 ### Added
 
 - Experimental project mode gives coding agents two MCP tools to observe and

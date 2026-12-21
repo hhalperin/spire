@@ -7,3 +7,11 @@ updates:
       interval: "weekly"
     labels:
       - "dependencies"
+  - package-ecosystem: "cargo"
+    directory: "/server"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "npm"
+    directory: "/tools/project"
+    schedule:
+      interval: "weekly"

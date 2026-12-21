@@ -170,7 +170,70 @@ def test_checker_environment_is_filtered(monkeypatch):
         assert "NODE_OPTIONS" not in kwargs["env"]
         raise OSError("offline")
 
-    monkeypatch.setattr(subprocess, "run", inspect)
+    monkeypatch.setattr(subprocess, "Popen", inspect)
     with pytest.raises(project.Refused) as failure:
         project.verify("import", "test")
     assert failure.value.code == "evaluator_unavailable"
+
+
+def test_private_ledger_only(workspace):
+    ledger = workspace.parent / "run.sqlite"
+    observe(workspace)
+    assert ledger.stat().st_mode & 0o777 == 0o600
+    ledger.chmod(0o644)
+    assert project.dispatch(workspace, {"action": "observe"})["error"]["code"] == "bad_state"
+
+
+def test_no_shared_ledger_parent(workspace, monkeypatch):
+    shared = workspace.parent / "shared"
+    shared.mkdir()
+    shared.chmod(0o775)
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(shared / "run.sqlite"))
+    assert project.dispatch(workspace, {"action": "observe"})["error"]["code"] == "bad_state"
+    assert not list(shared.iterdir())
+
+
+def test_timeout_charged_once(workspace, monkeypatch):
+    import subprocess
+
+    def timeout(request):
+        raise subprocess.TimeoutExpired("node", 35)
+
+    monkeypatch.setattr(project, "run_checker", timeout)
+    (workspace / "index.html").write_text("demo")
+    move = action(workspace, "import", "slow")
+    result = project.dispatch(workspace, move)
+    assert result["receipt"]["passed"] is False
+    assert "timed out" in result["receipt"]["detail"]
+    assert project.dispatch(workspace, move)["replayed"]
+    assert observe(workspace)["turn"] == 1
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_checker_group_cleanup(monkeypatch, interrupt):
+    import signal
+    import subprocess
+    import sys
+
+    popen = subprocess.Popen
+    signals = []
+    kill = project.os.killpg
+
+    def launch(argv, **kwargs):
+        assert kwargs["start_new_session"]
+        return popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+
+    def record(pid, sig):
+        signals.append(sig)
+        kill(pid, sig)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    monkeypatch.setattr(project.os, "killpg", record)
+    if interrupt:
+        def cancel(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(popen, "communicate", cancel)
+    with pytest.raises(KeyboardInterrupt if interrupt else subprocess.TimeoutExpired):
+        project.run_checker({}, timeout=0.15)
+    assert signals == [signal.SIGTERM, signal.SIGKILL]

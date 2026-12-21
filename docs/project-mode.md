@@ -19,16 +19,17 @@ the evaluator's user can modify the evaluator or ledger. Disable network access 
 environment boundary during evaluation. Never run submissions from unknown
 contributors on a personal or privileged host. The verifier requests the
 Chromium sandbox and has no fallback if startup fails. Use a browser build
-that supports sandboxing. Treat an evaluator timeout as a reason to discard
-the lab, since child processes may outlive the checker.
+that supports sandboxing. After 35 seconds the host charges a failed attempt, requests checker
+group termination and escalates after a two-second grace period. Discard the
+lab after a timeout. Detached browser processes can outlive a process group.
 
 On Linux or macOS with POSIX no-follow opens, from the Spire checkout with Rust, Python 3.9+, Node 22 and npm available,
 prepare the server and browser once.
 
 ```sh
 cargo build --locked --release --manifest-path server/Cargo.toml
-npm install --no-save --package-lock=false playwright@1.62.1
-npx playwright install chromium
+npm ci --ignore-scripts --prefix tools/project
+tools/project/node_modules/.bin/playwright install chromium
 ```
 
 Run these commands in the host shell to generate an MCP server configuration.
@@ -57,7 +58,9 @@ An absolute `SPIRE_CHROMIUM` can select a local binary. Omit
 and leaves the deck alone. Restart with the same paths to resume.
 
 Changing the verifier, project engine or campaign requires a fresh ledger.
-Use a separate private lab directory for each run. Do not commit databases,
+Use a separate private lab directory for each run. The host must own the ledger directory and prevent group or
+other writes. New ledgers are created with mode 0600. Start fresh for older
+ledgers or changes to the evaluator dependency lockfile. Do not commit databases,
 logs, local MCP configuration or real input data. The sample editor retains
 the table in browser storage until replaced or cleared. Its CSV export preserves
 formula-like cells, which spreadsheet programs may evaluate.
