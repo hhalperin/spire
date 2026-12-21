@@ -184,6 +184,16 @@ jobs:
           python3 -m venv /tmp/lab
           /tmp/lab/bin/pip install pytest
           /tmp/lab/bin/python -m pytest tests/test_isolation.py -v --tb=short
+      - name: Smoke test Chromium with fixed empty input
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          from scripts import isolation
+          subprocess.run(["docker", "run", "--rm", "-i", *isolation.options("checker", 35),
+                          isolation.image("checker")],
+                         input=b'{"html":"<html></html>","csv":"a","rows":[["a"]],"card":"import"}',
+                         timeout=45, check=True)
+          PY
       - name: Exercise browser isolation and evidence through MCP
         env:
           SPIRE_PROJECT_RUNTIME: isolated

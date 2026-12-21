@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import isolation
 import project
@@ -123,7 +124,16 @@ def test_live_cancellation(tmp_path):
                 time.sleep(0.1)
             else:
                 pytest.fail("No running lab")
-            time.sleep(1)
+            container, = containers() - before
+            for _ in range(40):
+                rows = subprocess.check_output(
+                    ["docker", "top", container, "-eo", "pid,comm"], text=True
+                ).splitlines()[1:]
+                processes = [row.split()[0] for row in rows]
+                if len(processes) >= 3:  # timeout, worker and detached child
+                    break
+                time.sleep(0.1)
+            assert len(processes) >= 3
             proc.terminate()
             assert proc.wait(timeout=18) == 143
         finally:
@@ -131,3 +141,29 @@ def test_live_cancellation(tmp_path):
                 proc.kill()
     assert containers() == before
     assert not list(tmp_path.iterdir())
+    assert all(not Path(f"/proc/{pid}").exists() for pid in processes)
+
+
+@live
+def test_live_memory_and_output_limits(tmp_path):
+    before = containers()
+    # Bounded allocation above the worker's cgroup limit. No host allocation.
+    with pytest.raises((isolation.IsolationError, subprocess.TimeoutExpired)):
+        isolation.build(tmp_path, b"block = bytearray(160 * 1024 * 1024); print('unexpected')")
+    with pytest.raises(isolation.IsolationError, match="Output limit"):
+        isolation.build(tmp_path, b"print('x' * 600000)")
+    assert not list(tmp_path.iterdir())
+    assert containers() == before
+
+
+def test_local_and_isolated_ledgers_are_distinct(tmp_path, monkeypatch):
+    repo = tmp_path / "work"
+    repo.mkdir()
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(tmp_path / "ledger"))
+    monkeypatch.setenv("SPIRE_PROJECT_RUNTIME", "local")
+    observe = {"action": "observe"}
+    assert project.dispatch(repo, observe)["ok"]
+    monkeypatch.setenv("SPIRE_PROJECT_RUNTIME", "isolated")
+    monkeypatch.setattr(isolation, "image", lambda _: "fixture")
+    monkeypatch.setattr(isolation, "options", lambda *_: [])
+    assert project.dispatch(repo, observe)["error"]["code"] == "wrong_run"

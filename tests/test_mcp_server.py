@@ -475,13 +475,21 @@ def test_project_browser_campaign(tmp_path, monkeypatch):
         assert broken != good
         app.write_text(broken, encoding="utf8")
         for card in ("import", "edit"):
-            assert play(card)["receipt"]["passed"]
+            result = play(card)
+            assert result.get("receipt", {}).get("passed"), result
         result = play("export")
         assert not result["receipt"]["passed"]
         assert "independent" in result["receipt"]["detail"]
         assert "boss" not in {c["id"] for c in result["state"]["legal"]}
 
-        app.write_text(good, encoding="utf8")
+        if os.environ.get("SPIRE_PROJECT_RUNTIME") == "isolated":
+            import isolation
+
+            app.unlink()
+            isolation.build(repo, f"print({good!r}, end='')".encode())
+            assert app.read_bytes() == good.encode()
+        else:
+            app.write_text(good, encoding="utf8")
         assert not observe()["receipts"]
         for card in ("import", "edit", "persist", "export", "boss"):
             result = play(card)
