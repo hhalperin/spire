@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental project mode gives coding agents two MCP tools to observe and
+  play a CSV editor campaign. Browser checks and an independent CSV parser
+  verify the exact revision before awarding a win. See [setup](docs/project-mode.md).
+
 ### Changed — room choices (#21)
 
 - Four new rare cards bring the boss pool to six. Bosses offer up to

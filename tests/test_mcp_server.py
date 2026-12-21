@@ -423,3 +423,71 @@ def test_older_hosts_still_negotiate_down(tmp_path):
             assert reply["result"]["protocolVersion"] == version
         finally:
             live.close()
+
+
+@pytest.mark.parametrize("renders_app", [True, False])
+def test_project_mode_only_offers_project_actions(tmp_path, monkeypatch, renders_app):
+    repo = tmp_path / "new"
+    repo.mkdir()
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(tmp_path / "ledger.db"))
+    live = Session(str(repo))
+    try:
+        live.initialize(renders_app=renders_app)
+        tools = live.request("tools/list", {})["result"]["tools"]
+        assert {t["name"] for t in tools} == {"spire_project_observe", "spire_project_play"}
+        state = live.payload("spire_project_observe")["state"]
+        assert state["revision"] == "empty"
+        assert not live.payload("spire_new_run")["ok"]
+        move = dict(card="import", id="import-1", revision="empty", turn=0)
+        reply = live.payload("spire_project_play", move)
+        assert reply["receipt"]["passed"] is False
+        assert live.payload("spire_project_play", move)["replayed"]
+        assert not list(repo.iterdir())
+    finally:
+        live.close()
+
+
+@pytest.mark.skipif(os.environ.get("SPIRE_BROWSER_TESTS") != "1", reason="opt-in Chromium lab")
+def test_project_browser_campaign(tmp_path, monkeypatch):
+    """Drive actual MCP, actual browser checks and an independently broken export."""
+    repo = tmp_path / "editor"
+    repo.mkdir()
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(tmp_path / "run.sqlite"))
+    live = Session(str(repo))
+    try:
+        live.initialize()
+
+        def observe():
+            return live.payload("spire_project_observe")["state"]
+
+        def play(card):
+            state = observe()
+            return live.payload("spire_project_play", {
+                "card": card, "revision": state["revision"], "id": f"test-{state['turn']}",
+                "turn": state["turn"],
+            })
+
+        assert not play("import")["receipt"]["passed"]
+        app = repo / "index.html"
+        with open(os.path.join(REPO_ROOT, "examples/csv-editor/index.html"), encoding="utf8") as f:
+            good = f.read()
+        broken = good.replace("new Blob([text],", "new Blob(['wrong,data'],")
+        assert broken != good
+        app.write_text(broken, encoding="utf8")
+        for card in ("import", "edit"):
+            assert play(card)["receipt"]["passed"]
+        result = play("export")
+        assert not result["receipt"]["passed"]
+        assert "independent" in result["receipt"]["detail"]
+        assert "boss" not in {c["id"] for c in result["state"]["legal"]}
+
+        app.write_text(good, encoding="utf8")
+        assert not observe()["receipts"]
+        for card in ("import", "edit", "persist", "export", "boss"):
+            result = play(card)
+            assert result["receipt"]["passed"], result
+        assert observe()["status"] == "won"
+        app.write_text("", encoding="utf8")
+        assert observe()["status"] == "playing"
+    finally:
+        live.close()
