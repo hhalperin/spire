@@ -3,13 +3,14 @@ import re
 import runpy
 from pathlib import Path
 
-import yaml
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = runpy.run_path(str(ROOT / "tools/check_repository.py"))
 
 
 def test_pull_request_workflow():
+    yaml = pytest.importorskip("yaml")
     source = (ROOT / ".github/workflows/ci.yml").read_text()
     ci = yaml.safe_load(source)
     assert ci["permissions"] == {"contents": "read"}

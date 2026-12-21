@@ -209,7 +209,8 @@ def test_timeout_charged_once(workspace, monkeypatch):
     assert observe(workspace)["turn"] == 1
 
 
-def test_timeout_signals_checker_group(monkeypatch):
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_checker_group_cleanup(monkeypatch, interrupt):
     import signal
     import subprocess
     import sys
@@ -228,6 +229,11 @@ def test_timeout_signals_checker_group(monkeypatch):
 
     monkeypatch.setattr(subprocess, "Popen", launch)
     monkeypatch.setattr(project.os, "killpg", record)
-    with pytest.raises(subprocess.TimeoutExpired):
+    if interrupt:
+        def cancel(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(popen, "communicate", cancel)
+    with pytest.raises(KeyboardInterrupt if interrupt else subprocess.TimeoutExpired):
         project.run_checker({}, timeout=0.15)
     assert signals == [signal.SIGTERM, signal.SIGKILL]

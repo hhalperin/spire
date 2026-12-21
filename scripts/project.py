@@ -77,15 +77,20 @@ def run_checker(request, timeout=35):
     ) as proc:
         try:
             output, _ = proc.communicate(json.dumps(request).encode(), timeout=timeout)
-        except subprocess.TimeoutExpired:
-            for sig in (signal.SIGTERM, signal.SIGKILL):
+        except BaseException:
+            # The new session does not receive terminal interrupts from the
+            # parent. Clean up before Popen.__exit__ waits, then propagate.
+            if proc.returncode is None:
                 try:
-                    os.killpg(proc.pid, sig)
-                except ProcessLookupError:
-                    break
-                if sig == signal.SIGTERM:
-                    # Keep the leader unreaped until the final group signal.
+                    os.killpg(proc.pid, signal.SIGTERM)
                     time.sleep(2)
+                except ProcessLookupError:
+                    pass
+                finally:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
             raise
         if proc.returncode:
             raise subprocess.CalledProcessError(proc.returncode, "node")
