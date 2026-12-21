@@ -237,3 +237,9 @@ server/dist/
 
 # Dev tooling for the client (tools/). Not a runtime dependency of the plugin.
 node_modules/
+
+# Local project-mode ledgers and SQLite sidecars
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

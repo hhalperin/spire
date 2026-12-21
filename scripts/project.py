@@ -13,14 +13,18 @@ import json
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import stat
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKER = ROOT / "tools" / "project" / "verify.mjs"
 CAMPAIGN = ROOT / "content" / "csv-project.json"
+LOCK = CHECKER.with_name("package-lock.json")
 MAX_BYTES = 512 * 1024
 
 
@@ -61,10 +65,35 @@ def snapshot(repo):
         raise Refused("invalid_artifact", "Use a readable regular UTF-8 index.html.") from exc
 
 
+def run_checker(request, timeout=35):
+    """Give Playwright time to close its browser, then stop the checker group."""
+    env = {key: os.environ[key] for key in (
+        "PATH", "HOME", "SPIRE_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH",
+        "XDG_CACHE_HOME", "TMPDIR",
+    ) if key in os.environ}
+    with subprocess.Popen(
+        ["node", str(CHECKER)], cwd=ROOT, env=env, start_new_session=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as proc:
+        try:
+            output, _ = proc.communicate(json.dumps(request).encode(), timeout=timeout)
+        except subprocess.TimeoutExpired:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(proc.pid, sig)
+                except ProcessLookupError:
+                    break
+                if sig == signal.SIGTERM:
+                    # Keep the leader unreaped until the final group signal.
+                    time.sleep(2)
+            raise
+        if proc.returncode:
+            raise subprocess.CalledProcessError(proc.returncode, "node")
+        return json.loads(output)
+
+
 def verify(card, html):
     """Drive the pinned browser harness, then independently parse exported bytes."""
-    import subprocess
-
     if not html.strip():
         return False, "Create index.html in the project directory first."
     token = secrets.token_hex(6)
@@ -75,15 +104,9 @@ def verify(card, html):
     csv.writer(source).writerows(rows)
     request = dict(card=card, html=html, csv=source.getvalue(), rows=rows, edited=edited)
     try:
-        result = subprocess.run(
-            ["node", str(CHECKER)], cwd=ROOT, input=json.dumps(request).encode(),
-            env={key: os.environ[key] for key in (
-                "PATH", "HOME", "SPIRE_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH",
-                "XDG_CACHE_HOME", "TMPDIR",
-            ) if key in os.environ},
-            capture_output=True, timeout=35, check=True,
-        )
-        report = json.loads(result.stdout)
+        report = run_checker(request)
+    except subprocess.TimeoutExpired:
+        return False, "Verification timed out. Discard the lab before retrying."
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise Refused("evaluator_unavailable", "Check Node, Playwright and Chromium.") from exc
     if report.get("passed") is not True:
@@ -168,8 +191,21 @@ def dispatch(repo, args, evaluator=verify):
         if not isinstance(args, dict):
             raise Refused("bad_action", "Expected one action object.")
         campaign = json.loads(CAMPAIGN.read_bytes())
-        identity = json.dumps([str(repo), *[hashlib.sha256(path.read_bytes()).hexdigest()
-                                          for path in (CAMPAIGN, CHECKER, Path(__file__))]])
+        rules = (CAMPAIGN, CHECKER, LOCK, Path(__file__))
+        identity = json.dumps([str(repo), *[hashlib.sha256(p.read_bytes()).hexdigest()
+                                           for p in rules]])
+        parent = ledger.parent.stat()
+        if parent.st_uid != os.getuid() or parent.st_mode & 0o022:
+            raise Refused("bad_state", "Use a host-owned directory without shared writes.")
+        try:
+            fd = os.open(ledger, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            info = ledger.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_uid != os.getuid() or info.st_mode & 0o077):
+                raise Refused("bad_state", "Use a private ledger with mode 0600.") from None
+        else:
+            os.close(fd)
         db = sqlite3.connect(ledger, timeout=5)
         try:
             with db:
