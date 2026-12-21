@@ -38,8 +38,7 @@ def roll_offers(run: Run, kind: str, floor: int) -> list[dict]:
     And a guaranteed rarity is honoured or the offer is not made. The fallback
     to "any rarity" exists so a fight always offers *something*, but applying it
     to a guarantee turned "three rares" into "two rares and whatever is left"
-    on every seed, because the pool holds fewer rares than a boss offers.
-    Offering two is honest; offering a common labelled as a boss reward is not.
+    when only two unowned rares remained. Offer just those two in that case.
     """
     rates = content("shop")["reward_rates"]
     table = rates.get(kind, rates["normal"])
