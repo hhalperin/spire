@@ -97,7 +97,7 @@ def run_checker(request, timeout=35):
         return json.loads(output)
 
 
-def verify(card, html):
+def verify(card, html, checker=None):
     """Drive the pinned browser harness, then independently parse exported bytes."""
     if not html.strip():
         return False, "Create index.html in the project directory first."
@@ -109,7 +109,7 @@ def verify(card, html):
     csv.writer(source).writerows(rows)
     request = dict(card=card, html=html, csv=source.getvalue(), rows=rows, edited=edited)
     try:
-        report = run_checker(request)
+        report = (checker or run_checker)(request)
     except subprocess.TimeoutExpired:
         return False, "Verification timed out. Discard the lab before retrying."
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -199,6 +199,27 @@ def dispatch(repo, args, evaluator=verify):
         rules = (CAMPAIGN, CHECKER, LOCK, Path(__file__))
         identity = json.dumps([str(repo), *[hashlib.sha256(p.read_bytes()).hexdigest()
                                            for p in rules]])
+        runtime = os.environ.get("SPIRE_PROJECT_RUNTIME", "local")
+        if runtime == "isolated":
+            # Python -I omits scripts/ from sys.path. Only use our trusted sibling.
+            sys.path.insert(0, str(ROOT / "scripts"))
+            try:
+                import isolation
+            finally:
+                sys.path.pop(0)
+            try:
+                digest = isolation.image("checker")
+                isolation.options("checker", 35)
+            except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                raise Refused("isolation_unavailable", "Check the isolated lab.") from exc
+            identity = json.dumps([identity, runtime, digest, isolation.PROFILE_SHA,
+                                   hashlib.sha256(Path(isolation.__file__).read_bytes()).hexdigest()])
+
+            def evaluator(card, html):
+                return verify(card, html, lambda request: isolation.check(request, digest))
+
+        elif runtime != "local":
+            raise Refused("bad_runtime", "Unknown project runtime.")
         parent = ledger.parent.stat()
         if parent.st_uid != os.getuid() or parent.st_mode & 0o022:
             raise Refused("bad_state", "Use a host-owned directory without shared writes.")
@@ -235,6 +256,11 @@ def dispatch(repo, args, evaluator=verify):
 
 
 if __name__ == "__main__":
+    if os.environ.get("SPIRE_PROJECT_RUNTIME") == "isolated":
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from isolation import cancel
+        sys.path.pop(0)
+        signal.signal(signal.SIGTERM, cancel)
     parser = argparse.ArgumentParser()
     parser.add_argument("--path", required=True)
     parser.add_argument("request")

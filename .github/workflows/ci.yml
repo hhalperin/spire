@@ -167,3 +167,28 @@ jobs:
         run: |
           python -m pytest -q tests/test_mcp_server.py::test_project_browser_campaign --junitxml=campaign.xml
           python -c 'import xml.etree.ElementTree as et; r=et.parse("campaign.xml"); assert len(r.findall(".//testcase")) == 1 and not r.findall(".//skipped")'
+
+  isolation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build disposable lab images
+        run: sh tools/isolation/build.sh
+      - name: Exercise worker isolation and cleanup
+        env:
+          SPIRE_LIVE_ISOLATION: "1"
+        run: |
+          python3 -m venv /tmp/lab
+          /tmp/lab/bin/pip install pytest
+          /tmp/lab/bin/python -m pytest tests/test_isolation.py -v --tb=short
+      - name: Exercise browser isolation and evidence through MCP
+        env:
+          SPIRE_PROJECT_RUNTIME: isolated
+          SPIRE_BROWSER_TESTS: "1"
+        run: |
+          cargo build --release --locked --manifest-path server/Cargo.toml
+          test -x server/target/release/spire-mcp
+          /tmp/lab/bin/python -m pytest tests/test_mcp_server.py::test_project_browser_campaign -v --tb=short

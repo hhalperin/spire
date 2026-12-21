@@ -1,0 +1,9 @@
+**
+!tools/
+!tools/isolation/
+!tools/isolation/guard.sh
+!tools/project/
+!tools/project/package.json
+!tools/project/package-lock.json
+!tools/project/verify.mjs
+tools/project/node_modules/
