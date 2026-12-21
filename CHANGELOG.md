@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- [Isolated Linux campaign](docs/runtime-isolation.md) with separate worker
+  and browser containers, capped transfer, resource limits, network isolation
+  and live cleanup tests. Existing local campaigns require a new ledger after
+  upgrading the engine.
+
 ### Security
 
 - CI uses read-only repository access, pinned actions and offline plugin

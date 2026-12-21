@@ -41,6 +41,13 @@ failed result. It cannot assess bypass actors or the origin of a status check.
 4. Record audit results and the reviewed commit in the release checklist.
    Never publish admin API responses, private alerts or credentials.
 
+## Runtime qualification
+
+Run the [isolated Linux tests](runtime-isolation.md) on a fresh VM. The
+`isolation` job must exercise the real worker and checker. Investigate any
+failure or skipped live test. Do not transfer these results to a different
+host policy or treat the trusted macOS lab as proof of Linux isolation.
+
 ## Before M3
 
 Prove separation of worker and evaluator identities with a disposable lab.

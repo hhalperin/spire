@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / "tools/isolation/chromium.json"
-PROFILE_SHA = "f391fc6aadd0c5b943eae77d77b28867fceb62ab0fb5c6236211bb2eb4e29360"
+PROFILE_SHA = "882065d4790d0d082532c86570d40e14ac42e133e811d46209591ac725670b4f"
 LIMIT = 512 * 1024
 
 

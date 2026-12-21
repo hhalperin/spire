@@ -15,6 +15,9 @@ from pathlib import Path
 path = Path(sys.argv[1])
 policy = json.loads(path.read_bytes())
 policy["syscalls"].append({"names": ["clone3"], "action": "SCMP_ACT_ERRNO", "errnoRet": 38})
+# Chromium narrows its own filesystem inside its nested user namespace.
+# The enclosing process still has no CAP_SYS_CHROOT or other capability.
+policy["syscalls"].append({"names": ["chroot"], "action": "SCMP_ACT_ALLOW"})
 path.write_text(json.dumps(policy, sort_keys=True))
 PYTHON
 for role in worker checker; do

@@ -5,6 +5,10 @@ workspace and its usual file tools. Spire supplies the objective, legal moves,
 verification and a persistent budget. The agent supplies the implementation.
 The first deliverable is a standalone UTF-8 CSV editor in `index.html`.
 
+For separate worker and browser containers, follow the
+[isolated Linux campaign](runtime-isolation.md). Set the runtime on the
+trusted server. The local mode below executes the checker directly.
+
 ## Launch a local lab
 
 This is a trusted local lab. Use a disposable, isolated environment, a
