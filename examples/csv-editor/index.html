@@ -35,15 +35,17 @@ footer{padding:14px 0;font-size:13px;justify-content:space-between}
 <main>
 <header><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7H25V25H7ZM7 13H25M7 19H25M14 7V25"/></svg><b>Fieldnotes</b><span>CSV EDITOR</span></header>
 <h1 id="title">Untitled.csv</h1>
-<p>Open a CSV or edit the sample below. Changes stay in this browser until you export.</p>
+<p>Use sample data only. This browser keeps the last table even after export.</p>
 <nav>
 <label>Open CSV<input id="import" aria-label="Open CSV" type="file" accept=".csv,text/csv"></label>
 <button id="add">+ Row</button>
+<button id="clear">Clear saved table</button>
 <button id="export">Export CSV ↓</button>
 </nav>
 <p role="alert" id="error"></p>
 <section aria-label="Table editor"><table id="grid"></table></section>
 <footer><span id="count"></span><span id="status" role="status"></span></footer>
+<p>Export preserves formulas. Only open trusted CSV files in a spreadsheet.</p>
 </main>
 <script>
 'use strict';
@@ -54,6 +56,7 @@ let rows = [['Plant','Location','Care notes'],['Monstera','East window','Bright,
   ['Rosemary','Patio','Allow soil to dry'],['Pothos','Studio','Water every week']];
 function parse(text) {
   const data = [];
+  let cells = 0;
   let row = [], field = '', quoted = false, closed = false;
   for (let i=0; i<text.length; i++) {
     const c = text[i];
@@ -62,6 +65,9 @@ function parse(text) {
       else if (text[i+1] === '"') { field += '"'; i++; }
       else { quoted = false; closed = true; }
     } else if (c === ',' || c === '\n' || c === '\r') {
+      if (++cells > 5000) {
+        throw Error('This demo supports up to 5,000 cells.');
+      }
       row.push(field); field = ''; closed = false;
       if (c !== ',') {
         if (c === '\r' && text[i+1] === '\n') i++;
@@ -74,7 +80,10 @@ function parse(text) {
     } else field += c;
   }
   if (quoted) throw Error('Unclosed quoted field. Check the file and try again.');
-  if (row.length || field || closed) data.push([...row, field]);
+  if (row.length || field || closed) {
+    if (cells >= 5000) throw Error('This demo supports up to 5,000 cells.');
+    data.push([...row, field]);
+  }
   if (!data.length) throw Error('This file is empty.');
   return data;
 }
@@ -105,20 +114,29 @@ byId('import').onchange = async event => {
   if (!file) return;
   event.target.value = '';
   try {
+    if (file.size > 524288) throw Error('This demo supports CSV files up to 512 KiB.');
     const parsed = parse(await file.text());
     rows = parsed; title.textContent = file.name; error.textContent = '';
     draw(); save();
   } catch (e) { error.textContent = e.message; }
 };
 byId('add').onclick = () => {
+  if (grid.querySelectorAll('textarea').length + rows[0].length > 5000) {
+    error.textContent = 'This demo supports up to 5,000 cells.'; return;
+  }
   rows.push(Array(rows[0].length).fill('')); draw(); save();
   grid.rows[rows.length-1].querySelector('textarea').focus();
+};
+byId('clear').onclick = () => {
+  if (!confirm('Remove this table and its saved copy from this browser?')) return;
+  try { localStorage.removeItem(key); location.reload(); }
+  catch { error.textContent = 'Unable to clear browser storage.'; }
 };
 byId('export').onclick = () => {
   const text = rows.map(row => row.map(v=>'"'+v.replaceAll('"','""')+'"').join(',')).join('\r\n');
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
-  link.download = title.textContent; link.click();
+  link.download = 'fieldnotes.csv'; link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 try {

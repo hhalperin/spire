@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import stat
 import sys
 from pathlib import Path
 
@@ -31,16 +32,33 @@ class Refused(Exception):
 
 def snapshot(repo):
     """Only index.html is delivered. The verifier never loads workspace dependencies."""
-    artifact = repo / "index.html"
-    if artifact.is_symlink() or (artifact.exists() and not artifact.is_file()):
-        raise Refused("invalid_artifact", "Use a regular index.html file.")
-    if not artifact.exists():
-        return "empty", ""
-    with artifact.open("rb") as stream:
-        data = stream.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise Refused("invalid_artifact", "Keep index.html within 512 KiB.")
-    return hashlib.sha256(data).hexdigest(), data.decode("utf-8")
+    # Fail closed where we cannot open the workspace and artifact without
+    # following links. The host owns the workspace's parent directory.
+    if not hasattr(os, "O_NOFOLLOW") or os.open not in os.supports_dir_fd:
+        raise Refused("unsupported_host", "Project checks require POSIX no-follow opens.")
+    try:
+        directory = os.open(repo, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            try:
+                fd = os.open("index.html", flags, dir_fd=directory)
+            except FileNotFoundError:
+                return "empty", ""
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise Refused("invalid_artifact", "Use a single-link regular file.")
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    data = stream.read(MAX_BYTES + 1)
+            finally:
+                os.close(fd)
+        finally:
+            os.close(directory)
+        if len(data) > MAX_BYTES:
+            raise Refused("invalid_artifact", "Keep index.html within 512 KiB.")
+        return hashlib.sha256(data).hexdigest(), data.decode("utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise Refused("invalid_artifact", "Use a readable regular UTF-8 index.html.") from exc
 
 
 def verify(card, html):
@@ -59,6 +77,10 @@ def verify(card, html):
     try:
         result = subprocess.run(
             ["node", str(CHECKER)], cwd=ROOT, input=json.dumps(request).encode(),
+            env={key: os.environ[key] for key in (
+                "PATH", "HOME", "SPIRE_CHROMIUM", "PLAYWRIGHT_BROWSERS_PATH",
+                "XDG_CACHE_HOME", "TMPDIR",
+            ) if key in os.environ},
             capture_output=True, timeout=35, check=True,
         )
         report = json.loads(result.stdout)
@@ -123,16 +145,26 @@ def play(db, repo, campaign, args, evaluator):
                                               json.dumps(receipt)))
     # The same edit can race a slow browser check. Charge the attempt, but
     # never use its result to certify different bytes.
-    current, _ = snapshot(repo)
+    try:
+        current, _ = snapshot(repo)
+    except Refused as exc:
+        # Commit the receipt even when the next observation is impossible.
+        return {"ok": False, "receipt": receipt,
+                "error": {"code": exc.code, "message": str(exc)}}
     return dict(ok=True, receipt=receipt, state=observe(db, campaign, current))
 
 
 def dispatch(repo, args, evaluator=verify):
     try:
-        repo = Path(repo).resolve(strict=True)
+        repo = Path(repo)
+        if repo.is_symlink():
+            raise Refused("bad_state", "Use a host-owned workspace directory.")
+        repo = repo.resolve(strict=True)
         ledger = Path(os.environ.get("SPIRE_PROJECT_STATE", ""))
-        if not repo.is_dir() or not ledger.is_absolute() or ledger.resolve().is_relative_to(repo):
-            raise Refused("bad_state", "Set SPIRE_PROJECT_STATE outside the project.")
+        if (not repo.is_dir() or ROOT.is_relative_to(repo) or not ledger.is_absolute()
+                or ledger.is_symlink() or ledger.resolve().is_relative_to(repo)
+                or (ledger.exists() and (not ledger.is_file() or ledger.stat().st_nlink != 1))):
+            raise Refused("bad_state", "Keep evaluator and private ledger outside the project.")
         if not isinstance(args, dict):
             raise Refused("bad_action", "Expected one action object.")
         campaign = json.loads(CAMPAIGN.read_bytes())
@@ -156,8 +188,9 @@ def dispatch(repo, args, evaluator=verify):
             db.close()
     except Refused as exc:
         return {"ok": False, "error": {"code": exc.code, "message": str(exc)}}
-    except (OSError, ValueError, sqlite3.Error) as exc:
-        return {"ok": False, "error": {"code": "project_error", "message": str(exc)}}
+    except (OSError, ValueError, sqlite3.Error, RuntimeError):
+        return {"ok": False, "error": {"code": "project_error",
+                                        "message": "Check the host paths and ledger."}}
 
 
 if __name__ == "__main__":

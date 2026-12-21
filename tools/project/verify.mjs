@@ -8,11 +8,13 @@ const url = 'https://spire.invalid/';
 const browser = await chromium.launch({
   executablePath: process.env.SPIRE_CHROMIUM || undefined,
   env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8' },
-  chromiumSandbox: process.env.SPIRE_LAB_NO_SANDBOX !== '1',
+  chromiumSandbox: true,
 });
 const context = await browser.newContext({ serviceWorkers: 'block' });
 context.setDefaultTimeout(3000);
+await context.routeWebSocket('**/*', socket => socket.close());
 const page = await context.newPage();
+context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
 await context.route('**/*', route => {
   const req = route.request();
   if (req.url() !== url || !req.isNavigationRequest()) return route.abort();

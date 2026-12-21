@@ -7,14 +7,22 @@ The first deliverable is a standalone UTF-8 CSV editor in `index.html`.
 
 ## Launch a local lab
 
-Use a disposable, isolated environment with no secrets and a trusted worker.
+This is a trusted local lab. Use a disposable, isolated environment, a
+non-root user and synthetic data. Do not expose credentials, SSH agents,
+host sockets or personal files to the lab. Use a trusted checkout and runtime.
+Keep the ledger and workspace parent private to the host. Grant the worker
+access to the contents of its workspace only. Set OS limits on time, CPU,
+memory and disk. The attempt budget does not cap resource usage.
 The evaluator runs generated JavaScript. Browser routing and a ledger outside
 the project are useful checks, but a worker with unrestricted shell access as
-the evaluator's user can modify the evaluator or ledger. For untrusted workers,
-isolate the host, enforce network restrictions and give the worker write
-access only to its workspace. Keep Chromium sandboxing enabled.
+the evaluator's user can modify the evaluator or ledger. Disable network access at the
+environment boundary during evaluation. Never run submissions from unknown
+contributors on a personal or privileged host. The verifier requests the
+Chromium sandbox and has no fallback if startup fails. Use a browser build
+that supports sandboxing. Treat an evaluator timeout as a reason to discard
+the lab, since child processes may outlive the checker.
 
-From the Spire checkout with Rust, Python 3.9+, Node 22 and npm available,
+On Linux or macOS with POSIX no-follow opens, from the Spire checkout with Rust, Python 3.9+, Node 22 and npm available,
 prepare the server and browser once.
 
 ```sh
@@ -47,6 +55,12 @@ The server must inherit access to Python, Node and the installed browser.
 An absolute `SPIRE_CHROMIUM` can select a local binary. Omit
 `SPIRE_PROJECT_STATE` for ordinary deck mode. Project mode uses its own ledger
 and leaves the deck alone. Restart with the same paths to resume.
+
+Changing the verifier, project engine or campaign requires a fresh ledger.
+Use a separate private lab directory for each run. Do not commit databases,
+logs, local MCP configuration or real input data. The sample editor retains
+the table in browser storage until replaced or cleared. Its CSV export preserves
+formula-like cells, which spreadsheet programs may evaluate.
 
 ## Give the agent this prompt
 

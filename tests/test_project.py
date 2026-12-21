@@ -109,3 +109,68 @@ def test_program_cannot_redirect_artifact(workspace):
     (workspace / "index.html").symlink_to(workspace.parent / "other")
     reply = project.dispatch(workspace, {"action": "observe"})
     assert reply["error"]["code"] == "invalid_artifact"
+
+
+def test_reject_shared_and_special_artifacts(workspace):
+    import os
+
+    app = workspace / "index.html"
+    outside = workspace.parent / "external"
+    outside.write_text("private")
+    os.link(outside, app)
+    request = {"action": "observe"}
+    assert project.dispatch(workspace, request)["error"]["code"] == "invalid_artifact"
+    app.unlink()
+    os.mkfifo(app)
+    assert project.dispatch(workspace, request)["error"]["code"] == "invalid_artifact"
+    app.unlink()
+    app.write_bytes(b"\xff")
+    assert project.dispatch(workspace, request)["error"]["code"] == "invalid_artifact"
+
+
+def test_invalid_edit_cannot_refund_attempt(workspace):
+    app = workspace / "index.html"
+    app.write_text("before")
+
+    def invalidate(card, html):
+        app.write_bytes(b"\xff")
+        return True, "checked original"
+
+    move = action(workspace, "import", "once")
+    reply = project.dispatch(workspace, move, invalidate)
+    assert reply["error"]["code"] == "invalid_artifact"
+    assert reply["receipt"]["turn"] == 1
+    app.write_text("after")
+    retry = project.dispatch(workspace, move)
+    assert retry["replayed"]
+    assert retry["state"]["turn"] == 1
+    assert not retry["state"]["receipts"]
+
+
+def test_ledger_and_workspace_must_not_be_links(workspace, monkeypatch):
+    alias = workspace.parent / "alias"
+    alias.symlink_to(workspace)
+    req = {"action": "observe"}
+    assert project.dispatch(alias, req)["error"]["code"] == "bad_state"
+    ledger = workspace.parent / "ledger"
+    ledger.symlink_to(workspace.parent / "target")
+    monkeypatch.setenv("SPIRE_PROJECT_STATE", str(ledger))
+    assert project.dispatch(workspace, req)["error"]["code"] == "bad_state"
+    assert not ledger.exists()
+
+
+def test_checker_environment_is_filtered(monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("SPIRE_TEST_SECRET", "private")
+    monkeypatch.setenv("NODE_OPTIONS", "dummy")
+
+    def inspect(*args, **kwargs):
+        assert "SPIRE_TEST_SECRET" not in kwargs["env"]
+        assert "NODE_OPTIONS" not in kwargs["env"]
+        raise OSError("offline")
+
+    monkeypatch.setattr(subprocess, "run", inspect)
+    with pytest.raises(project.Refused) as failure:
+        project.verify("import", "test")
+    assert failure.value.code == "evaluator_unavailable"

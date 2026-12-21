@@ -78,7 +78,10 @@ pub async fn call(args: &[String]) -> Value {
     let repo = project_dir();
     let mut cmd = Command::new(python());
     if project {
-        cmd.current_dir(&root);
+        if !root.is_absolute() || !repo.is_absolute() || root.starts_with(&repo) {
+            return error_value("bad_state", "Use absolute paths and a separate evaluator.");
+        }
+        cmd.arg("-I").current_dir(&root);
     } else {
         cmd.current_dir(repo_or_cwd(&repo));
     }
