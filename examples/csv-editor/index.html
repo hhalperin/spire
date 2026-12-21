@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fieldnotes · CSV editor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f5f0;color:#192c27;font:15px/1.5 system-ui,sans-serif}
+main{width:min(1160px,94%);margin:auto}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:26px 0;border-bottom:1px solid #d7ded7}
+header b{letter-spacing:-.7px;font-size:21px}
+header span{font:12px monospace;letter-spacing:1px;color:#376756;margin-left:auto}
+svg{width:32px;fill:none;stroke:#fff;stroke-width:1.5;background:#176046;border-radius:8px}
+h1{font:normal clamp(32px,5vw,48px) Georgia,serif;letter-spacing:-1px;margin:40px 0 4px;overflow-wrap:anywhere}
+p,footer{color:#4b625a;margin:0}
+nav{margin:24px 0}
+button,label{position:relative;display:inline-block;background:white;color:inherit;font:600 14px system-ui;cursor:pointer;padding:11px 17px;border:1px solid #cdd8d2;border-radius:7px}
+button:hover,label:hover{border-color:#176046}
+button:disabled{opacity:.5;cursor:default}
+label:focus-within,button:focus-visible{outline:3px solid #5f987c;outline-offset:2px}
+#import{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+#export{background:#176046;color:white;margin-left:auto}
+#error{color:#973318;font-weight:600;margin-bottom:16px}
+#error:empty{display:none}
+section{overflow:auto;max-height:58vh;border-radius:10px;background:white;border:1px solid #d3ded7}
+table{border-spacing:0;min-width:100%}
+td,th{padding:0;border:solid #e0e6e2;border-width:0 1px 1px 0}
+th{min-width:44px;background:#edf1ed;color:#60766b;font:13px monospace}
+textarea{display:block;resize:vertical;width:100%;min-width:175px;min-height:55px;padding:12px;border:0;font:14px/1.4 system-ui;color:inherit}
+tr:first-child textarea{font-weight:650;background:#e5efe7}
+textarea:focus{outline:2px solid #297654;outline-offset:-2px}
+footer{padding:14px 0;font-size:13px;justify-content:space-between}
+</style>
+<main>
+<header><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7H25V25H7ZM7 13H25M7 19H25M14 7V25"/></svg><b>Fieldnotes</b><span>CSV EDITOR</span></header>
+<h1 id="title">Untitled.csv</h1>
+<p>Use sample data only. This browser keeps the last table even after export.</p>
+<nav>
+<label>Open CSV<input id="import" aria-label="Open CSV" type="file" accept=".csv,text/csv"></label>
+<button id="add">+ Row</button>
+<button id="clear">Clear saved table</button>
+<button id="export">Export CSV ↓</button>
+</nav>
+<p role="alert" id="error"></p>
+<section aria-label="Table editor"><table id="grid"></table></section>
+<footer><span id="count"></span><span id="status" role="status"></span></footer>
+<p>Export preserves formulas. Only open trusted CSV files in a spreadsheet.</p>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const grid = byId('grid'), title = byId('title'), error = byId('error');
+const key = 'fieldnotes.csv.v1';
+let rows = [['Plant','Location','Care notes'],['Monstera','East window','Bright, indirect light'],
+  ['Rosemary','Patio','Allow soil to dry'],['Pothos','Studio','Water every week']];
+function parse(text) {
+  const data = [];
+  let cells = 0;
+  let row = [], field = '', quoted = false, closed = false;
+  for (let i=0; i<text.length; i++) {
+    const c = text[i];
+    if (quoted) {
+      if (c !== '"') field += c;
+      else if (text[i+1] === '"') { field += '"'; i++; }
+      else { quoted = false; closed = true; }
+    } else if (c === ',' || c === '\n' || c === '\r') {
+      if (++cells > 5000) {
+        throw Error('This demo supports up to 5,000 cells.');
+      }
+      row.push(field); field = ''; closed = false;
+      if (c !== ',') {
+        if (c === '\r' && text[i+1] === '\n') i++;
+        data.push(row); row = [];
+      }
+    } else if (closed) throw Error('Unexpected text after a closing quote.');
+    else if (c === '"') {
+      if (field) throw Error('Unexpected quote inside an unquoted field.');
+      quoted = true;
+    } else field += c;
+  }
+  if (quoted) throw Error('Unclosed quoted field. Check the file and try again.');
+  if (row.length || field || closed) {
+    if (cells >= 5000) throw Error('This demo supports up to 5,000 cells.');
+    data.push([...row, field]);
+  }
+  if (!data.length) throw Error('This file is empty.');
+  return data;
+}
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify({name:title.textContent,rows}));
+    byId('status').textContent = 'Saved in this browser';
+  } catch { byId('status').textContent = 'Storage unavailable. Export to keep your edits.'; }
+}
+function draw() {
+  grid.replaceChildren();
+  rows.forEach((row,r) => {
+    const tr = grid.insertRow();
+    const number = document.createElement('th');
+    number.scope = 'row'; number.textContent = r+1; tr.append(number);
+    row.forEach((cell,c) => {
+      const field = document.createElement('textarea');
+      field.setAttribute('aria-label', 'Row '+(r+1)+', column '+(c+1));
+      field.value = cell;
+      field.oninput = () => { row[c] = field.value; save(); };
+      tr.insertCell().append(field);
+    });
+  });
+  byId('count').textContent = rows.length+' rows including header · '+rows[0].length+' header fields';
+}
+byId('import').onchange = async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  event.target.value = '';
+  try {
+    if (file.size > 524288) throw Error('This demo supports CSV files up to 512 KiB.');
+    const parsed = parse(await file.text());
+    rows = parsed; title.textContent = file.name; error.textContent = '';
+    draw(); save();
+  } catch (e) { error.textContent = e.message; }
+};
+byId('add').onclick = () => {
+  if (grid.querySelectorAll('textarea').length + rows[0].length > 5000) {
+    error.textContent = 'This demo supports up to 5,000 cells.'; return;
+  }
+  rows.push(Array(rows[0].length).fill('')); draw(); save();
+  grid.rows[rows.length-1].querySelector('textarea').focus();
+};
+byId('clear').onclick = () => {
+  if (!confirm('Remove this table and its saved copy from this browser?')) return;
+  try { localStorage.removeItem(key); location.reload(); }
+  catch { error.textContent = 'Unable to clear browser storage.'; }
+};
+byId('export').onclick = () => {
+  const text = rows.map(row => row.map(v=>'"'+v.replaceAll('"','""')+'"').join(',')).join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
+  link.download = 'fieldnotes.csv'; link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(key));
+  if (saved && saved.rows.length && saved.rows.every(row=>Array.isArray(row) && row.length)) {
+    title.textContent = saved.name; rows = saved.rows;
+    byId('status').textContent = 'Restored from this browser';
+  }
+} catch { /* Start with the sample if local storage is unavailable. */ }
+draw();
+</script>
+</html>

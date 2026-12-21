@@ -1,10 +1,7 @@
 //! The bridge to the Python engine.
 //!
-//! Every piece of run state lives in `.spire/deck.json` and is mutated only by
-//! `scripts/deck.py`. This crate owns the protocol and the presentation; it owns
-//! no game state at all. That split is deliberate — two implementations of the
-//! rules would drift, and the Python one is the one with 200-seed property tests
-//! behind it.
+//! Python owns the rules and state for classic decks and project runs.
+//! This crate owns the protocol and presentation.
 
 use std::path::{Path, PathBuf};
 
@@ -65,12 +62,14 @@ pub fn error_value(code: &str, message: impl Into<String>) -> Value {
 /// Invoke one `run.py` subcommand and parse its JSON reply.
 pub async fn call(args: &[String]) -> Value {
     let root = plugin_root();
-    let script = root.join("scripts").join("run.py");
+    let project = crate::tools::project_mode();
+    let entry = if project { "project.py" } else { "run.py" };
+    let script = root.join("scripts").join(entry);
     if !script.is_file() {
         return error_value(
             "engine_missing",
             format!(
-                "Could not find scripts/run.py under {}. Set SPIRE_PLUGIN_ROOT to the plugin directory.",
+                "Could not find scripts/{entry} under {}. Set SPIRE_PLUGIN_ROOT to the plugin directory.",
                 root.display()
             ),
         );
@@ -78,11 +77,18 @@ pub async fn call(args: &[String]) -> Value {
 
     let repo = project_dir();
     let mut cmd = Command::new(python());
+    if project {
+        if !root.is_absolute() || !repo.is_absolute() || root.starts_with(&repo) {
+            return error_value("bad_state", "Use absolute paths and a separate evaluator.");
+        }
+        cmd.arg("-I").current_dir(&root);
+    } else {
+        cmd.current_dir(repo_or_cwd(&repo));
+    }
     cmd.arg(&script).arg("--path").arg(&repo);
     for arg in args {
         cmd.arg(arg);
     }
-    cmd.current_dir(repo_or_cwd(&repo));
 
     match cmd.output().await {
         Ok(out) => {
@@ -93,7 +99,7 @@ pub async fn call(args: &[String]) -> Value {
                     let stderr = String::from_utf8_lossy(&out.stderr);
                     error_value(
                         "engine_output",
-                        format!("run.py did not return JSON ({err}). stderr: {}", stderr.trim()),
+                        format!("{entry} did not return JSON ({err}). stderr: {}", stderr.trim()),
                     )
                 }
             }

@@ -27,6 +27,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     if args.iter().any(|a| a == "--describe") {
+        let specs = if tools::project_mode() { tools::PROJECT_TOOLS } else { tools::TOOLS };
         let surface = serde_json::json!({
             "server": "spire",
             "version": env!("CARGO_PKG_VERSION"),
@@ -36,7 +37,7 @@ async fn main() -> anyhow::Result<()> {
                 "mimeType": tools::APP_MIME,
                 "bytes": server::app_html().len(),
             },
-            "tools": tools::TOOLS.iter().map(|t| serde_json::json!({
+            "tools": specs.iter().map(|t| serde_json::json!({
                 "name": t.name,
                 "title": t.title,
                 "visibility": t.visibility,
@@ -69,5 +70,6 @@ ENVIRONMENT:
     SPIRE_PLUGIN_ROOT   where the spire plugin lives (holds scripts/run.py)
     SPIRE_PROJECT_DIR   the repository being climbed (falls back to
                         CLAUDE_PROJECT_DIR, then the working directory)
+    SPIRE_PROJECT_STATE absolute external SQLite path to enable project mode
     SPIRE_PYTHON        python interpreter to use (default: python3)
 ";

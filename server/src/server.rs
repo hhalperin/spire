@@ -219,6 +219,14 @@ impl ServerHandler for Spire {
         );
         info.capabilities = capabilities;
         info.server_info = implementation;
+        if tools::project_mode() {
+            info.instructions = Some(
+                "You play Spire. Call spire_project_observe, build the described app with your \
+                 editing tools, observe after edits, then play legal checks. Follow receipt.passed \
+                 and state.status. Only won means complete.".to_string(),
+            );
+            return info;
+        }
         info.instructions = Some(
                 "Spire turns a repository into a roguelike run. Call spire_get_run first, then \
                  spire_map_refresh to see the climb. The player picks one node; you never pick \
@@ -236,7 +244,12 @@ impl ServerHandler for Spire {
         _context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListToolsResult, McpError>> + Send + '_ {
         let has_app = client_renders_the_app(&_context);
-        std::future::ready(Ok(ListToolsResult::with_all_items(tools::tools_for(has_app))))
+        let available = if tools::project_mode() {
+            tools::PROJECT_TOOLS.iter().map(tools::to_rmcp).collect()
+        } else {
+            tools::tools_for(has_app)
+        };
+        std::future::ready(Ok(ListToolsResult::with_all_items(available)))
     }
 
     fn list_resources(
@@ -290,7 +303,13 @@ impl ServerHandler for Spire {
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
         {
-            let Some(spec) = tools::spec(&request.name) else {
+            let project = tools::project_mode();
+            let spec = if project {
+                tools::PROJECT_TOOLS.iter().find(|t| t.name == request.name.as_ref())
+            } else {
+                tools::spec(&request.name)
+            };
+            let Some(spec) = spec else {
                 let payload = engine::error_value(
                     "no_such_tool",
                     format!("spire has no tool named {}", request.name),
@@ -303,6 +322,16 @@ impl ServerHandler for Spire {
                 .arguments
                 .map(Value::Object)
                 .unwrap_or_else(|| json!({}));
+            if project {
+                if args.get("action").is_some() {
+                    return Err(McpError::invalid_params("The tool selects the action", None));
+                }
+                let mut input = args;
+                input["action"] = json!(spec.command);
+                let payload = engine::call(&[input.to_string()]).await;
+                let text = payload.to_string();
+                return Ok(result_from(None, payload, text).into());
+            }
             let argv = build_argv(spec, &args);
             let command = argv[0].clone();
             let payload = engine::call(&argv).await;

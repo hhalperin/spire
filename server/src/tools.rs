@@ -41,6 +41,42 @@ fn no_args() -> Value {
     json!({"type": "object", "properties": {}, "additionalProperties": false})
 }
 
+/// Only an explicitly configured evaluator host can offer project play.
+pub fn project_mode() -> bool {
+    std::env::var_os("SPIRE_PROJECT_STATE").is_some()
+}
+
+pub const PROJECT_TOOLS: &[ToolSpec] = &[
+    ToolSpec {
+        name: "spire_project_observe",
+        title: "Observe the project",
+        description: "Read the objective, artifact contract, revision, remaining checks and legal cards.",
+        schema: no_args,
+        command: "observe",
+        flags: &[],
+        visibility: &["model"],
+    },
+    ToolSpec {
+        name: "spire_project_play",
+        title: "Play a verification card",
+        description: "Check the current artifact. Use a new id per attempt and the observed turn and revision.",
+        schema: || json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,80}$"},
+                "card": {"type": "string"},
+                "turn": {"type": "integer", "minimum": 0},
+                "revision": {"type": "string"}
+            },
+            "required": ["id", "card", "revision", "turn"],
+            "additionalProperties": false
+        }),
+        command: "play",
+        flags: &[],
+        visibility: &["model"],
+    },
+];
+
 pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "spire_get_run",
@@ -297,7 +333,9 @@ pub fn to_rmcp(spec: &ToolSpec) -> Tool {
         Arc::new(object_of((spec.schema)())),
     );
     tool.title = Some(spec.title.to_string());
-    tool.meta = Some(ui_meta(spec.visibility));
+    if spec.visibility.contains(&"app") {
+        tool.meta = Some(ui_meta(spec.visibility));
+    }
     tool
 }
 

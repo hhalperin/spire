@@ -1,0 +1,12 @@
+{
+  "goal": "Build a self-contained CSV editor in index.html. Make edits with your own tools. Observe again after edits and play each legal verification card until the boss passes.",
+  "contract": "No network or external assets. #import is a CSV file input. Render all fields, including headers, in row-major order as textarea elements inside #grid. Save edits on input and restore them after reload. #export downloads UTF-8 CSV. On unterminated quotes show a visible nonempty #error and retain the last valid grid. Limit 512 KiB. Checks apply to exact file bytes.",
+  "attempts": 24,
+  "cards": [
+    {"id":"import","requires":[],"check":"Import commas, embedded quotes, Unicode, multiline and empty cells."},
+    {"id":"edit","requires":["import"],"check":"Change one multiline cell without changing its neighbors."},
+    {"id":"persist","requires":["edit"],"check":"Reload in the same browser context and recover the edited grid."},
+    {"id":"export","requires":["edit"],"check":"Download edited data and compare with an independent CSV parser."},
+    {"id":"boss","requires":["persist","export"],"check":"In a fresh browser, import, edit, reload, reject malformed input without data loss and export."}
+  ]
+}

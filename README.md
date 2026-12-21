@@ -4,6 +4,9 @@
 that scans any repository, deals it a starter deck of Claude config, and grows
 that deck as you clear rooms.
 
+**For coding agents** — [Start a project run](docs/project-mode.md) in an empty
+folder and build a CSV editor verified in Chromium.
+
 > Your project is the run. Your Claude config is the deck. spire is the
 > game engine.
 
