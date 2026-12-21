@@ -111,7 +111,7 @@
       "room": "orient",
       "clear_at": 1,
       "telegraph": "no name attached",
-      "blurb": "Clear by naming the owner or deleting the note.",
+      "blurb": "Record the TODO owner under owner_named in .spire/decisions.json.",
       "acceptance": {"type": "decision_recorded", "expect": "owner_named"},
       "intents": [],
       "turn_effect": "Two more TODOs appear beside it."
@@ -136,8 +136,8 @@
       "room": "infra",
       "clear_at": 2,
       "telegraph": "works on staging",
-      "blurb": "Clear by making the environments describe themselves in one place.",
-      "acceptance": {"type": "file_exists", "path": null, "expect": "single_source_of_config"},
+      "blurb": "Record the config file under single_source_of_config in .spire/decisions.json.",
+      "acceptance": {"type": "decision_recorded", "expect": "single_source_of_config"},
       "intents": [
         {"kind": "debuff", "sensor": "infra_files_touched",
          "text": "Will make the next deploy behave differently than the last."}
@@ -150,7 +150,7 @@
       "room": "design",
       "clear_at": 2,
       "telegraph": "nobody wrote it down",
-      "blurb": "Clear by writing Done as a sentence someone could check.",
+      "blurb": "Record a testable definition of done under done_written in .spire/decisions.json.",
       "acceptance": {"type": "decision_recorded", "expect": "done_written"},
       "intents": [],
       "turn_effect": "A new must-have is remembered aloud."

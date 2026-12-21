@@ -44,6 +44,37 @@ def resolve_command(repo: str, symbol: str) -> str | None:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def check_decision(repo: str, key: str | None) -> dict:
+    """Check for a recorded answer. Judging the decision itself stays with the player."""
+    if key not in ("owner_named", "done_written", "single_source_of_config"):
+        return {"result": "unconfigured", "reason": "Unknown decision_recorded field."}
+
+    record = paths.decisions_path(repo)
+    label = os.path.relpath(record, repo)
+    verdict = {"result": "fail", "path": label, "detail": key}
+
+    def local_file(path: str) -> bool:
+        root = os.path.realpath(repo)
+        target = os.path.realpath(path)
+        return os.path.commonpath([root, target]) == root and os.path.isfile(target)
+
+    try:
+        if not local_file(record):
+            return dict(verdict, reason=f"Create {label} with a {key} field.")
+        with open(record, encoding="utf-8") as fh:
+            data = json.load(fh)
+        answer = data.get(key) if isinstance(data, dict) else None
+        if not isinstance(answer, str) or not answer.strip():
+            return dict(verdict, reason=f"Set {key} to nonblank text in {label}.")
+        if key == "single_source_of_config":
+            path = answer.strip()
+            if os.path.isabs(path) or not local_file(os.path.join(repo, path)):
+                return dict(verdict, reason=f"Set {key} to a repo-relative config file.")
+    except (OSError, ValueError, RecursionError):
+        return dict(verdict, reason=f"Check {label} and its paths. Expected a JSON object.")
+    return dict(verdict, result="pass", reason=f"Found {key} in {label}.")
+
+
 def run_acceptance(run: Run, room: dict) -> dict:
     """Execute the room's acceptance check and report honestly.
 
@@ -57,6 +88,13 @@ def run_acceptance(run: Run, room: dict) -> dict:
     """
     acceptance = room.get("acceptance") or {}
     kind = acceptance.get("type")
+
+    key = acceptance.get("expect")
+    # Old saves embed Config Drift's original pathless gate in the active room.
+    if kind == "decision_recorded" or (
+        kind == "file_exists" and key == "single_source_of_config" and not acceptance.get("path")
+    ):
+        return check_decision(run.repo, key)
 
     if kind == "file_exists":
         path = acceptance.get("path")

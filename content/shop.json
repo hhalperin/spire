@@ -45,7 +45,7 @@
     "options": [
       {"id": "smith", "name": "Smith", "blurb": "Upgrade one card, permanently.",
        "disabled_when": "all_upgraded"},
-      {"id": "prune", "name": "Prune", "blurb": "Remove one card from the deck.",
+      {"id": "prune", "name": "Prune", "blurb": "Remove a playable card for this run. Installed skills stay on disk.",
        "disabled_when": "deck_at_minimum"},
       {"id": "dig", "name": "Dig", "blurb": "Draw one relic from the chest pool.",
        "requires_relic": "vendored-fork",

@@ -363,6 +363,20 @@ async function walk(page, theme) {
   // The densest screen in the product, and so the one legibility has to hold on.
   await sceneContrast(page, tag('combat'));
 
+  // Exercise the real refresh path. Peeking survives a reply and cannot
+  // select, enter or mark a node, even when the previous map was stale.
+  await view(page).locator('[data-action="toggle-peek"]').click();
+  await inside(page, () => window.__spire.callTool('spire_map_refresh', {}));
+  const preview = view(page).locator('.map-canvas');
+  await preview.waitFor({ timeout: 5000 });
+  if (await preview.locator('.mnode:not(:disabled)').count()
+      || await view(page).locator('[data-action="enter"], [data-action="marker"]').count()
+      || await preview.locator('.mnode.current').count() !== 1) {
+    failures.push('peek: expected one active room and a read-only map');
+  }
+  await view(page).locator('[data-action="toggle-peek"]').press('Escape');
+  await view(page).locator('.hand').waitFor({ timeout: 5000 });
+
   // Play by keyboard — one screen, everything reachable without a mouse.
   await page.keyboard.press('1');
   await page.waitForTimeout(700);

@@ -168,7 +168,7 @@ pub const TOOLS: &[ToolSpec] = &[
                 "properties": {
                     "take": {"type": "string", "description": "Offer id to take."},
                     "skip": {"type": "boolean", "description": "Refuse the whole offer."},
-                    "trade": {"type": "string", "description": "Card to remove when at the soft cap."}
+                    "trade": {"type": "string", "description": "Owned pool ID to trade, e.g. c-tests."}
                 },
                 "additionalProperties": false
             })
@@ -180,7 +180,7 @@ pub const TOOLS: &[ToolSpec] = &[
     ToolSpec {
         name: "spire_campfire",
         title: "Campfire",
-        description: "Smith one card, prune one card, or dig. One action, then the floor is spent.",
+        description: "Smith or prune by pool ID (e.g. c-tests), or dig. Installed skills stay intact.",
         schema: || {
             json!({
                 "type": "object",

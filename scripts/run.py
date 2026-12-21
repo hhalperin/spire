@@ -61,7 +61,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deck  # noqa: E402
 import mapgen  # noqa: E402
-from acceptance import resolve_command, run_acceptance  # noqa: E402
+from acceptance import check_decision, resolve_command, run_acceptance  # noqa: E402
 from events import EFFECTS, apply_effects, choice_is_available  # noqa: E402
 from gamedata import CONTENT_DIR, card_by_id, content, object_by_id  # noqa: E402
 from rewards import (  # noqa: E402
@@ -122,6 +122,7 @@ __all__ = [
     "build_parser",
     "build_room",
     "card_by_id",
+    "check_decision",
     "choice_is_available",
     "content",
     "dispatch",
@@ -413,10 +414,7 @@ def cmd_reward(run: Run, args: argparse.Namespace) -> dict:
             soft_cap=SOFT_CAP,
         )
     if args.trade:
-        # A trade that removes nothing is a free pass past the gate above, so
-        # the result is checked — and it goes through `remove_from_deck`, which
-        # reaches the pool as well as the ledger. Trading only out of the ledger
-        # made the cap impossible to satisfy rather than merely leaky.
+        # The cap counts playable IDs. Only removing one of those makes space.
         if not remove_from_deck(run, args.trade):
             raise RunError("no_such_card",
                            f"{args.trade!r} is not in this deck, so there is nothing to trade.")
@@ -455,14 +453,14 @@ def cmd_campfire(run: Run, args: argparse.Namespace) -> dict:
 
     if args.option == "prune":
         if not args.card:
-            raise RunError("bad_args", "Pass --card <name> to prune.")
+            raise RunError("bad_args", "Pass --card <pool-id> to prune, e.g. c-tests.")
         # Refused rather than reported as success when nothing was removed: a
         # typo used to burn this rest site, bump `removals` — which raises the
         # removal price for the rest of the run — and advance the floor, with
         # the deck exactly as it was. A campfire is non-renewable.
         if not remove_from_deck(run, args.card):
             raise RunError("no_such_card",
-                           f"{args.card!r} is not in this deck, so there is nothing to prune.")
+                           f"{args.card!r} is not a playable card ID. Use an ID like c-tests.")
         run.game["removals"] = int(run.game.get("removals", 0)) + 1
         detail = f"Pruned {args.card}."
     elif args.option == "smith":

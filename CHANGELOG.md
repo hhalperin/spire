@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — room choices (#21)
+
+- Four new rare cards bring the boss pool to six. Bosses offer up to
+  three distinct unowned rares.
+- In-game prune and trade accept pool IDs only. Neither removes a skill
+  directory. The separate skill-management command is unchanged.
+- Unowned TODO, Undefined Done and Config Drift check project records in
+  `.spire/decisions.json`. See the README for the fields.
+- During a fight, use View map or Escape to inspect the climb. The same
+  shortcut returns to combat, including after a tool refresh.
+
 ### Added — the game client (beta)
 
 - **`scripts/run.py`** — the headless run loop: enter a room, spend energy, play

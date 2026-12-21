@@ -108,6 +108,30 @@
       "agent_skill": null
     },
     {
+      "id": "c-hot-path", "title": "Hot Path", "cost": 2, "type": "attack",
+      "body": "Profile one slow call. Cut it and measure again.",
+      "rooms": ["feature"], "progress": 3, "rarity": "rare",
+      "agent_skill": null
+    },
+    {
+      "id": "c-clean-slate", "title": "Clean Slate", "cost": 1, "type": "attack",
+      "body": "Follow the guide in a fresh checkout. Fix the first broken step.",
+      "rooms": ["docs"], "progress": 2, "rarity": "rare",
+      "agent_skill": null
+    },
+    {
+      "id": "c-dry-run", "title": "Dry Run", "cost": 2, "type": "attack",
+      "body": "Rehearse the change and its rollback in a disposable environment.",
+      "rooms": ["infra"], "progress": 3, "rarity": "rare",
+      "agent_skill": null
+    },
+    {
+      "id": "c-counterexample", "title": "Counterexample", "cost": 1, "type": "skill",
+      "body": "Write one case that must pass and one near miss that must fail.",
+      "rooms": ["design", "feature"], "progress": 2, "rarity": "rare",
+      "agent_skill": null
+    },
+    {
       "id": "c-flee", "title": "Flee with Notes", "cost": 0, "type": "skill",
       "body": "Leave the room, but write down what you learned first.",
       "rooms": [], "progress": 0, "rarity": "common",

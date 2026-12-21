@@ -14,7 +14,6 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import deck  # noqa: E402
 import mapgen  # noqa: E402
 from gamedata import content, object_by_id  # noqa: E402
 from runstate import Run  # noqa: E402
@@ -38,8 +37,7 @@ def roll_offers(run: Run, kind: str, floor: int) -> list[dict]:
     And a guaranteed rarity is honoured or the offer is not made. The fallback
     to "any rarity" exists so a fight always offers *something*, but applying it
     to a guarantee turned "three rares" into "two rares and whatever is left"
-    on every seed, because the pool holds fewer rares than a boss offers.
-    Offering two is honest; offering a common labelled as a boss reward is not.
+    when only two unowned rares remained. Offer just those two in that case.
     """
     rates = content("shop")["reward_rates"]
     table = rates.get(kind, rates["normal"])
@@ -119,34 +117,13 @@ def draw_from_treasure(rng: object, kind: str | None = None,
 
 
 def remove_from_deck(run: Run, name: str) -> bool:
-    """Take one card out of the run, whichever list it lives in.
-
-    Prune and trade are the same operation — "remove a card I hold" — and were
-    written twice, against different lists. Prune reached the pool and the
-    ledger; trade reached only the ledger. Once the soft cap started counting
-    the pool (as it always should have), that asymmetry became a dead end: at
-    the cap the only way to take a card is to trade one away, and every card a
-    normal player holds lives in the pool, so every trade they could name was
-    refused. One helper, both call sites, so they cannot drift again.
-
-    Returns False when the name is in neither list, which both callers turn into
-    a refusal rather than a rest site or a reward spent on nothing.
-    """
-    pool = run.game.setdefault("hand_pool", run.owned_card_ids())
-    if name in pool:
-        pool.remove(name)
-        return True
-    if deck.remove_card(run.repo, name):
-        # A dealt skill maps onto a pool card via `agent_skill`; dropping the
-        # directory without dropping that id left the card in hand, still drawn.
-        mapped = next((c["id"] for c in content("cards")["cards"]
-                       if c.get("agent_skill") == name), None)
-        run.reload()
-        pool = run.game.setdefault("hand_pool", run.owned_card_ids())
-        if mapped and mapped in pool:
-            pool.remove(mapped)
-        return True
-    return False
+    """Prune and trade spend playable IDs only. Installed skills belong to deck.py."""
+    pool = run.owned_card_ids()
+    if name not in pool:
+        return False
+    pool.remove(name)
+    run.game["hand_pool"] = pool
+    return True
 
 
 def skip_payout(run: Run) -> int:

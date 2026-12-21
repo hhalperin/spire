@@ -48,6 +48,10 @@ def pending_reward_path(repo: str) -> str:
     return os.path.join(repo, SPIRE_DIR, PENDING_REWARD_FILENAME)
 
 
+def decisions_path(repo: str) -> str:
+    return os.path.join(spire_dir(repo), "decisions.json")
+
+
 def ascension_path(repo: str) -> str:
     return os.path.join(repo, SPIRE_DIR, ASCENSION_FILENAME)
 

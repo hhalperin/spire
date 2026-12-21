@@ -453,18 +453,40 @@ def test_a_room_with_no_gate_reports_manual_not_a_verdict(repo):
     assert verdict["result"] == "manual"
 
 
-def test_a_declared_but_unbuilt_gate_is_not_called_a_judgement_call(repo):
-    """This test used to assert the opposite, and that is the bug it was hiding.
+@pytest.mark.parametrize(("seed", "key", "answer"), [
+    ("27", "owner_named", "Docs team"),
+    ("14", "done_written", "The exported CSV preserves quotes."),
+    ("2", "single_source_of_config", "config.json"),
+])
+def test_decisions_through_room_and_save(repo, tmp_path, seed, key, answer):
+    call(repo, "new-run", "--seed", seed)
+    room = enter_first_room(repo)["room"]
+    assert room["acceptance"] == {"type": "decision_recorded", "expect": key}
+    record = tmp_path / ".spire" / "decisions.json"
+    assert call(repo, "acceptance")["acceptance"]["result"] == "fail"
+    for invalid in ("{", "[]", '{"other": "yes"}', json.dumps({key: "  "}),
+                    json.dumps({key: True})):
+        record.write_text(invalid, encoding="utf-8")
+        assert call(repo, "acceptance")["acceptance"]["result"] == "fail"
+    record.write_text(json.dumps({key: answer}), encoding="utf-8")
+    if key == "single_source_of_config":
+        assert call(repo, "acceptance")["acceptance"]["result"] == "fail"
+        (tmp_path / answer).write_text("{}", encoding="utf-8")
+    verdict = call(repo, "acceptance")["acceptance"]
+    assert verdict["result"] == "pass"
+    assert call(repo, "state")["state"]["room"]["acceptance_result"] == verdict
 
-    `decision_recorded` is declared in content-schema.md and rendered by the
-    server, but the engine never evaluates it. Reporting `manual` told the
-    player the room clears on judgement — when `content/enemies.json` opens by
-    saying a room that clears on judgement is an event, not a fight. The truth
-    is narrower and more useful: the check was never built.
-    """
-    room = {"acceptance": {"type": "decision_recorded", "expect": "owner_named"}}
-    verdict = run.run_acceptance(run.Run(repo), room)
-    assert verdict["result"] == "unconfigured"
+
+def test_config_drift_legacy_gate_stays_inside_project(repo, tmp_path):
+    old = {"acceptance": {"type": "file_exists", "path": None,
+                          "expect": "single_source_of_config"}}
+    external = tmp_path.parent / (tmp_path.name + ".json")
+    external.write_text("{}", encoding="utf-8")
+    record = tmp_path / ".spire" / "decisions.json"
+    for path in (".", str(external), "../" + external.name, ".spire/deck.json"):
+        record.write_text(json.dumps({"single_source_of_config": path}), encoding="utf-8")
+        expected = "pass" if path == ".spire/deck.json" else "fail"
+        assert run.run_acceptance(run.Run(repo), old)["result"] == expected
 
 
 def test_intents_without_a_sensor_are_dropped(repo):
@@ -999,23 +1021,33 @@ def test_pruning_a_card_you_do_not_have_is_refused(repo):
 
 
 def test_a_boss_never_offers_below_rare(repo):
-    """`shop.json` sets the boss table to rare 1.0. Two things broke that: the
-    `rare_offset` was still subtracted from a certainty, and the pool holds
-    fewer rares than a boss offers, so the last one always fell back."""
+    """Even the starting pity offset must leave the boss guarantee intact."""
     runner = run.Run(repo)
-    pool = run.content("cards")["cards"]
-    rare_ids = {c["id"] for c in pool if c["rarity"] == "rare"}
-    assert rare_ids, "no rare cards; this test would prove nothing"
+    rare_ids = {c["id"] for c in run.content("cards")["cards"] if c["rarity"] == "rare"}
+    assert len(rare_ids) > 3, "a fresh deck should see different boss trios across seeds"
 
     rates = run.content("shop")["reward_rates"]
-    for floor in range(40):
+    trios = set()
+    for seed in range(40):
+        runner.game["map_seed"] = seed
         runner.game["rare_offset"] = rates["offset_start"]
-        offers = run.roll_offers(runner, "boss", floor)
-        for offer in offers:
-            assert offer["rarity"] == "rare", (
-                f"floor {floor}: boss offered {offer['id']} ({offer['rarity']})"
-            )
-        assert len(offers) <= len(rare_ids), "a boss cannot offer more rares than exist"
+        offers = run.roll_offers(runner, "boss", 15)
+        ids = frozenset(offer["id"] for offer in offers)
+        assert len(offers) == len(ids) == 3
+        assert ids <= rare_ids
+        assert all(offer["rarity"] == "rare" for offer in offers)
+        assert run.roll_offers(runner, "boss", 15) == offers
+        trios.add(ids)
+    assert len(trios) > 1
+
+
+def test_boss_only_offers_remaining_rares(repo):
+    runner = run.Run(repo)
+    rares = [c["id"] for c in run.content("cards")["cards"] if c["rarity"] == "rare"]
+    for remaining in range(4):
+        runner.game["hand_pool"] = rares[remaining:]
+        offers = run.roll_offers(runner, "boss", 15)
+        assert sorted(o["id"] for o in offers) == sorted(rares[:remaining])
 
 
 def test_every_reply_carries_the_state_the_terminal_renders_from(repo):
@@ -1203,22 +1235,25 @@ def test_the_merchant_will_not_sell_a_relic_you_already_carry(repo):
     assert result["error"]["code"] == "already_owned"
 
 
-def test_pruning_a_dealt_skill_also_removes_the_card_it_deals(repo):
-    """Prune deleted `.claude/skills/<name>/` and left the pool card it maps to
-    still in hand — the rest site spent, the deck the same size, and the card
-    you pruned still being drawn."""
-    mapped = next(c for c in run.content("cards")["cards"] if c.get("agent_skill"))
+def test_prune_preserves_installed_skills(repo, tmp_path):
+    skill = tmp_path / ".claude" / "skills" / "run-tests" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("custom skill", encoding="utf-8")
     runner = run.Run(repo)
-    runner.deck.setdefault("cards", []).append({"name": mapped["agent_skill"], "plays": 0})
-    runner.game["hand_pool"] = [mapped["id"]]
+    runner.deck["cards"] = [{"name": "run-tests", "plays": 0}]
+    runner.game["hand_pool"] = ["c-tests"]
     runner.game["room"] = {"id": "c1", "kind": "rest", "floor": 3, "name": "Campfire",
                            "options": run.content("shop")["campfire"]["options"]}
     runner.game["active_room"] = "c1"
     runner.save()
-
-    result = call(repo, "campfire", "--option", "prune", "--card", mapped["agent_skill"])
-    assert result["ok"] is True
-    assert mapped["id"] not in run.Run(repo).owned_card_ids()
+    before = deck.load(repo)
+    refused = call(repo, "campfire", "--option", "prune", "--card", "run-tests")
+    assert refused["error"]["code"] == "no_such_card"
+    assert deck.load(repo) == before
+    assert call(repo, "campfire", "--option", "prune", "--card", "c-tests")["ok"]
+    assert run.Run(repo).owned_card_ids() == []
+    assert deck.load(repo)["cards"] == before["cards"]
+    assert skill.read_text(encoding="utf-8") == "custom skill"
 
 
 def test_trading_at_the_cap_can_name_a_card_you_actually_hold(repo):
@@ -1234,8 +1269,13 @@ def test_trading_at_the_cap_can_name_a_card_you_actually_hold(repo):
     runner = run.Run(repo)
     offer = next(c for c in run.content("cards")["cards"] if c["id"] not in ids)
     runner.game["pending_reward"] = {"kind": "card", "offers": [dict(offer)], "skip_payout": 1}
+    runner.deck["cards"] = [{"name": "run-tests", "plays": 0}]
     runner.save()
 
+    before = deck.load(repo)
+    refused = call(repo, "reward", "--take", offer["id"], "--trade", "run-tests")
+    assert refused["error"]["code"] == "no_such_card"
+    assert deck.load(repo) == before
     result = call(repo, "reward", "--take", offer["id"], "--trade", ids[0])
     assert result["ok"] is True, result.get("error")
 
@@ -1453,16 +1493,12 @@ def test_lean_deck_is_not_handed_to_every_run(repo):
 
 
 def test_an_unimplemented_acceptance_type_says_so(repo):
-    """`file_exists` and `decision_recorded` are declared in the content schema
-    and rendered by the server. Reporting `manual` for a type the engine cannot
-    evaluate tells the player "this is a judgement call" when the truth is
-    "this check was never built" — and `content/enemies.json` opens by saying a
-    room that clears on judgement is an event, not a fight."""
+    """A future gate must never silently become a manual check."""
     runner = run.Run(repo)
-    verdict = run.run_acceptance(runner, {"acceptance": {"type": "decision_recorded",
+    verdict = run.run_acceptance(runner, {"acceptance": {"type": "future_gate",
                                                         "expect": "a decision"}})
     assert verdict["result"] == "unconfigured"
-    assert "decision_recorded" in verdict["reason"]
+    assert "future_gate" in verdict["reason"]
 
 
 def test_file_exists_acceptance_is_evaluated(repo):
